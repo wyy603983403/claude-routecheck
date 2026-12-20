@@ -26,7 +26,7 @@ def mac_rule_set_ok(preferences, archive, port):
         return objects[value.data] if isinstance(value, plistlib.UID) else value
 
     allowed, blocked = set(), set()
-    bundle = str(MAC_BUNDLE)
+    bundle = MAC_BUNDLE.as_posix()
     for rule in objects:
         if not isinstance(rule, dict) or "endpointPort" not in rule:
             continue

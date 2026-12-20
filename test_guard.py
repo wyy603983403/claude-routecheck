@@ -98,7 +98,8 @@ class GuardFlowTests(unittest.TestCase):
                 self.assertEqual(response.readline(), b"\r\n")
                 peer = stack.enter_context(upstream.connections[0])
                 client.sendall(b"simulated request")
-                self.assertEqual(peer.recv(64), b"simulated request")
+                peer_reader = stack.enter_context(peer.makefile("rb"))
+                self.assertEqual(peer_reader.read(len(b"simulated request")), b"simulated request")
                 self.client, self.peer = client, peer
                 upstream.alive = False
                 return process
@@ -106,14 +107,17 @@ class GuardFlowTests(unittest.TestCase):
             def quit_app(child):
                 self.assertIs(child, process)
                 self.assertTrue(relay.tripped.is_set())
-                self.assertEqual(self.client.recv(1), b"")
-                self.assertEqual(self.peer.recv(1), b"")
+                for sock in (self.client, self.peer):
+                    try:
+                        self.assertEqual(sock.recv(1), b"")
+                    except ConnectionError:
+                        pass  # A terminal connection error also proves the socket was closed.
                 with socket.create_connection(("127.0.0.1", port), timeout=2) as new:
                     try:
                         new.sendall(b"CONNECT claude.ai:443 HTTP/1.1\r\n\r\n")
                         self.assertEqual(new.recv(1), b"")
-                    except ConnectionResetError:
-                        pass  # Some Windows versions report a reset instead of EOF.
+                    except ConnectionError:
+                        pass  # Windows can report an abort or reset instead of EOF.
                 self.assertEqual(len(upstream.connections), 1)
 
             graceful = Mock(side_effect=quit_app)
