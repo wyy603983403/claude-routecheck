@@ -12,14 +12,10 @@ import threading
 import time
 
 from mihomo import read_controller
+from claude_domains import destinations
 
 
 TRACE_HOST = "www.cloudflare.com"
-CLAUDE_SUFFIXES = (
-    "anthropic.com", "claude.ai", "claude.com", "claude.app", "claudeusercontent.com",
-    "claudemcpcontent.com", "claudemcpclient.com", "claude.dev", "clau.de", "ant.dev",
-    "antspace.dev",
-)
 OUTBOUND_TYPES = {"ss", "ssr", "vmess", "vless", "trojan", "hysteria", "hysteria2",
                   "tuic", "wireguard", "socks5", "http", "ssh", "mieru", "anytls", "snell"}
 
@@ -80,7 +76,7 @@ class PinnedUpstream:
                     )
 
 
-def connect_host(line):
+def connect_host(line, permitted=None):
     match = re.fullmatch(rb"CONNECT ([a-zA-Z0-9.-]+):443 HTTP/1\.[01]\r\n", line)
     if not match:
         return None
@@ -88,7 +84,7 @@ def connect_host(line):
     if len(host) > 253 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
                              for part in host.split(".")):
         return None
-    return host if any(host == x or host.endswith("." + x) for x in CLAUDE_SUFFIXES) else None
+    return host if (permitted or destinations())(host) else None
 
 
 class ConnectHandler(socketserver.StreamRequestHandler):
@@ -101,7 +97,7 @@ class ConnectHandler(socketserver.StreamRequestHandler):
             if not allowed:
                 return
             try:
-                host = connect_host(self.rfile.readline(4097))
+                host = connect_host(self.rfile.readline(4097), server.permitted)
                 remaining = 8192
                 while host and remaining > 0:
                     header = self.rfile.readline(remaining + 1)
@@ -137,8 +133,9 @@ class ConnectHandler(socketserver.StreamRequestHandler):
 class GuardRelay(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
-    def __init__(self, port, upstream):
+    def __init__(self, port, upstream, permitted=None):
         self.upstream = upstream
+        self.permitted = permitted or destinations()
         self.tripped = threading.Event()
         self.lock = threading.Lock()
         self.active = set()
@@ -196,6 +193,7 @@ def supervise(relay, preflight, launch, request_quit, interval=4):
             time.sleep(interval)
             if process.poll() is None and (not relay.upstream.healthy() or not preflight()):
                 raise OSError("节点、控制接口或防火墙检查失败")
+        return process.returncode
     finally:
         relay.trip()
         try:

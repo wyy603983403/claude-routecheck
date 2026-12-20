@@ -80,7 +80,11 @@ python3 routecheck.py compare reports/before.json reports/after.json --summary -
 python3 -B -m unittest -v
 ```
 
-GitHub Actions 工作流配置了 macOS 和 Windows 测试，覆盖本机基础采集以及模拟控制接口。
+GitHub Actions 在 macOS 和 Windows 上运行单元测试，在 Ubuntu 上另用真实 Docker 容器运行模拟 CLI。
+
+本机有 Docker 和已下载的 `python:3.12-slim` 镜像时，也可以运行
+`ROUTECHECK_TEST_DOCKER=1 python3 -B -m unittest -v test_cli_container`。
+该测试只运行模拟 CLI，验证容器隔离、断线退出和容器清理。
 
 ## Claude Desktop 专用启动器
 
@@ -126,11 +130,37 @@ py -3 launch_claude.py --check --app "$ClaudeExe" --listener claude-sg --node yo
 
 检查通过后，在普通 PowerShell 去掉 `--check` 启动 Claude。防火墙规则会保留，连普通快捷方式启动时也适用。需要撤销时，在管理员 PowerShell 用 `Get-NetFirewallRule -Name 'ClaudeRouteCheck-*' | Remove-NetFirewallRule` 移除这组规则，再正常使用原入口。
 
-### Claude Code CLI
-
-CLI 接受 `HTTPS_PROXY`、`HTTP_PROXY` 和 `NO_PROXY`。只为 CLI 进程指向固定 HTTP 代理并清除直连例外。要实现整个 CLI 会话及它运行的 shell 或 MCP 子进程都不能外网直连，应把它放进有出站限制的环境，例如专用容器或 VM，只允许访问固定代理，再由外层监督进程在节点失联时关闭会话。Desktop 启动器不管理 CLI 进程。 [Claude Code 网络配置](https://code.claude.com/docs/en/network-config#proxy-configuration)
-
 启动器测试使用回环模拟代理和模拟进程，覆盖启动拒绝、拒绝直连链、丢失上游时新旧连接关闭及退出顺序。自动测试不启动 Claude，也不修改主机防火墙。
+
+## Claude Code CLI 专用启动器
+
+`launch_cli.py` 在本机 Docker 的 Linux 容器里运行 CLI。容器使用 `--network none`，只有回环接口，CLI、shell 和 MCP 子进程都无法直接连接外网。容器的回环代理通过 Docker 的输入输出流接到宿主机中继，复用 Desktop 的新加坡专用节点校验。失联时先关闭隧道，再给 CLI 发送退出信号，最后停止本次容器。Docker Desktop 应切换到 Linux 容器模式。 [Docker 无网络模式](https://docs.docker.com/engine/network/drivers/none/) · [Claude Code 网络配置](https://code.claude.com/docs/en/network-config#proxy-configuration)
+
+先用 `Dockerfile.cli` 构建信任的本地镜像，把 `x.y.z` 换成你要安装的 Claude Code 版本。镜像构建需要访问软件仓库，正式启动时只使用现有镜像。
+
+```sh
+docker build -f Dockerfile.cli --build-arg CLAUDE_CODE_VERSION=x.y.z -t routecheck-cli:local .
+python3 launch_cli.py --check --listener claude-sg --node your-singapore-node --mihomo-config /path/to/runtime.yaml --mihomo-http http://127.0.0.1:9090
+```
+
+检查通过后，自己去掉 `--check` 再运行。推荐使用 Claude Console API Key，通过当前终端的 `ANTHROPIC_API_KEY` 传给容器。启动器不会读取或复制宿主机的 Claude 登录数据，也不会替你打开浏览器。宿主机的登录网页连接由浏览器及其网络设置单独管理。
+
+- `--workspace /path/to/project` 显式挂载项目，默认只读。需要编辑才加 `--write-workspace`。只挂载你打算让 Claude 访问的项目目录。
+- `--state-volume routecheck-claude-state` 把 CLI 状态保留在专用 Docker 卷里。省略时容器退出后清除临时状态。
+- 在命令末尾加 `--`，再传 Claude Code 参数，例如 `-- --version`。Windows 可用 `py -3` 替代 `python3`。
+- 两个启动器可以复用同一个 Mihomo 专用入口。CLI 使用临时宿主机中继端口，不占用 Desktop 的固定端口。
+
+### 共用域名清单
+
+运行 `python3 claude_domains.py` 查看两类启动器共用的清单。默认包括 Anthropic API、Claude 登录与 SSO、下载更新、MCP 和 Claude 自家的内容域名。第三方域名按需启用。 [Claude Code 官方网络清单](https://code.claude.com/docs/en/network-config#network-access-requirements)
+
+| 启动选项 | 用途 |
+|---|---|
+| `--allow-feature browser-verification` | hCaptcha 和 Cloudflare 验证域名，适用于实际经过该中继的流量 |
+| `--allow-feature github` | GitHub HTTPS、API 和 Raw 内容 |
+| `--allow-feature plugins` | npm 和插件元数据相关的 Google Cloud Storage |
+
+可重复传入 `--allow-feature`。中继只接受清单内的 HTTPS CONNECT，第三方登录页、外部 MCP 服务及任意 Git 仓库需要各自的授权和网络配置。
 
 ## 项目参考
 
@@ -139,5 +169,7 @@ CLI 接受 `HTTPS_PROXY`、`HTTP_PROXY` 和 `NO_PROXY`。只为 CLI 进程指向
 - [WebRTC Samples · Trickle ICE](https://github.com/webrtc/samples/tree/gh-pages/src/content/peerconnection/trickle-ice) 展示候选地址及收集是否结束。
 - [macvk/dnsleaktest](https://github.com/macvk/dnsleaktest) 展示如何观测实际发出 DNS 查询的解析器。
 - [Cloudflare Trace 说明](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/) 说明诊断端点的用途。
+- [Anthropic Dev Container](https://github.com/anthropics/claude-code/tree/main/.devcontainer) 参考非管理员用户、独立工作目录和明确限定出站流量的做法。
+- [Anthropic 沙箱说明](https://www.anthropic.com/research/claude-code-sandboxing) 说明为何要分别约束能访问的文件和网络。RouteCheck 的 CLI 使用无网络容器和宿主机代理，容器里无需管理网络的权限。
 
 本项目使用 MIT 许可。代码独立实现。
