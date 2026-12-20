@@ -61,6 +61,19 @@ HTTP 仅接受 `127.0.0.1` 或 `[::1]`。使用你现有的控制端口。若接
 - **同一轮出口对比**分别对照浏览器与终端、浏览器与 WebRTC。仅对照同地址族的数据，其他地址族的候选另行列出。地址不同是进一步排查的线索。DNS 解析器地区按测试来源原样记录。
 - **报告**只保存在你指定的位置，也可输出到终端。分享前留意其中的公网 IP、节点名和观察域名。建议把个人报告保存在自己账号可访问的目录，例如已忽略的 `reports/`。
 
+### v0.2 摘要与脱敏
+
+```sh
+python3 routecheck.py check --online --expect SG --summary
+python3 routecheck.py check --online --expect SG --summary --redact --save reports/share.json
+python3 routecheck.py compare reports/before.json reports/after.json --summary --redact
+```
+
+- `--summary` 在终端显示状态、出口地区和对比结果。和 `check --save` 一起使用时，文件仍为 JSON。
+- `--redact` 隐藏报告里的 IP、代理组名、节点名和观察域名，保留地区、状态、规则类型和同轮地址对比结果。终端输出和保存的 JSON 都会应用脱敏。
+- 要分享两轮差异，先用原始报告做 `compare`，再用 `--redact` 隐藏输出中的敏感值。已经脱敏的文件无法再比较被隐藏的原始值。
+- 原有命令默认输出原有 JSON，报告版本仍为 1。
+
 ## 测试
 
 ```sh

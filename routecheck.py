@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 from mihomo import collect_mihomo, loopback_address
+from report_output import redact_output, summarize
 from windows_proxy import windows_proxy_checks
 
 
@@ -214,6 +215,9 @@ def main():
     diff = commands.add_parser("compare", help="比较两次 JSON 报告")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
+    for command in (check, diff):
+        command.add_argument("--summary", action="store_true", help="在终端显示简明摘要")
+        command.add_argument("--redact", action="store_true", help="隐藏 IP、节点名和观察域名")
     args = parser.parse_args()
     try:
         if args.command == "compare":
@@ -226,12 +230,17 @@ def main():
             if not (args.mihomo_socket or args.mihomo_http) and (args.mihomo_group or args.observe_domain):
                 parser.error("--mihomo-group 和 --observe-domain 需要指定 Mihomo 本机接口")
             result = collect(args)
+        if args.redact:
+            result = redact_output(result)
         report = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
-        if args.command == "check" and args.save:
+        saved = args.command == "check" and args.save
+        if saved:
             fd = os.open(args.save, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as file:
                 file.write(report)
-        else:
+        if args.summary:
+            sys.stdout.buffer.write(summarize(result).encode("utf-8"))
+        elif not saved:
             sys.stdout.buffer.write(report.encode("utf-8"))
     except (OSError, ValueError) as error:
         parser.exit(1, f"Routecheck: {error}\n")
