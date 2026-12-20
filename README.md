@@ -82,6 +82,56 @@ python3 -B -m unittest -v
 
 GitHub Actions 工作流配置了 macOS 和 Windows 测试，覆盖本机基础采集以及模拟控制接口。
 
+## Claude Desktop 专用启动器
+
+启动器需要主动运行，常规 `routecheck.py check` 仍是只读巡检。启动器只针对 Claude Desktop 及其安装目录内受防火墙规则保护的辅助进程。单独运行的 Claude Code CLI、MCP 程序、浏览器和项目工具有自己的出站权限。
+
+启动前检查防火墙，通过专用入口验证实际出口为新加坡，并通过 Mihomo 连接表确认命中指定独立节点。启动后，本地中继只向专用入口建立 HTTPS 隧道。断线、出口地区改变或防火墙检查失败时，中继关闭旧连接并拒绝新连接，然后向本次启动的进程发出正常退出请求。应用正在等待确认或无法正常退出时，出站防护继续生效。
+
+### 准备一个专用 Mihomo 入口
+
+需要 Python 3.9+ 和 PyYAML（仅启动器需要，`python3 -m pip install PyYAML`）。保留当前 Mihomo 控制接口在本机，选一个已经配置的新加坡**单节点**，将以下入口放在现有配置的 `listeners` 下。启动器读取正在使用的生成配置，并检查实际连接链。启动后请保持这个入口固定，切换配置前先退出应用。
+
+```yaml
+listeners:
+  - name: claude-sg
+    listen: 127.0.0.1
+    port: 17897
+    type: http
+    proxy: your-singapore-node
+```
+
+中继默认监听 `127.0.0.1:17896`，用 `--relay-port` 可以修改。防火墙放行的是中继端口，Mihomo 入口用 `--upstream-port`。健康探测会通过指定节点请求 Cloudflare 的公开诊断端点。
+
+### macOS
+
+在 LuLu 的默认配置设好 Claude 主程序和应用包内程序的出站拦截，仅为应用包内程序放行 **127.0.0.1:17896**。启动器要求 LuLu 网络扩展开启、关闭全局本机连接及 DNS 自动放行，且不存在 Claude 的宽泛放行规则。若这些全局设置与你的其他应用冲突，先在 LuLu 评估影响。
+
+```sh
+python3 launch_claude.py --check --listener claude-sg --node your-singapore-node \
+  --mihomo-config /path/to/runtime.yaml --mihomo-socket /path/to/mihomo.sock
+```
+
+用 `--check` 只核对防火墙和出口。确认通过后，自己去掉 `--check` 才会启动应用。需要密钥的本机控制接口沿用 `ROUTECHECK_MIHOMO_SECRET`。
+
+### Windows
+
+当前入口面向传统独立安装的 `Claude.exe`，Microsoft Store / MSIX 安装暂不支持。先退出 Claude。由用户在管理员 PowerShell 为安装目录里的程序添加专用出站阻止规则。安装或升级改变可执行文件路径后重新检查规则。Windows 防火墙规则只覆盖已扫描的安装目录内的可执行文件。
+
+```powershell
+$ClaudeExe = "$env:LOCALAPPDATA\Claude\Claude.exe"  # 换成实际路径
+.\windows_guard_firewall.ps1 -App $ClaudeExe -RelayPort 17896 -Install
+py -3 launch_claude.py --check --app "$ClaudeExe" --listener claude-sg --node your-singapore-node --mihomo-config "C:\path\to\runtime.yaml" --mihomo-http http://127.0.0.1:9090
+```
+
+检查通过后，在普通 PowerShell 去掉 `--check` 启动 Claude。防火墙规则会保留，连普通快捷方式启动时也适用。需要撤销时，在管理员 PowerShell 用 `Get-NetFirewallRule -Name 'ClaudeRouteCheck-*' | Remove-NetFirewallRule` 移除这组规则，再正常使用原入口。
+
+### Claude Code CLI
+
+CLI 接受 `HTTPS_PROXY`、`HTTP_PROXY` 和 `NO_PROXY`。只为 CLI 进程指向固定 HTTP 代理并清除直连例外。要实现整个 CLI 会话及它运行的 shell 或 MCP 子进程都不能外网直连，应把它放进有出站限制的环境，例如专用容器或 VM，只允许访问固定代理，再由外层监督进程在节点失联时关闭会话。Desktop 启动器不管理 CLI 进程。 [Claude Code 网络配置](https://code.claude.com/docs/en/network-config#proxy-configuration)
+
+启动器测试使用回环模拟代理和模拟进程，覆盖启动拒绝、拒绝直连链、丢失上游时新旧连接关闭及退出顺序。自动测试不启动 Claude，也不修改主机防火墙。
+
 ## 项目参考
 
 - [CheckCC](https://github.com/yacuo/check-cc) 把浏览器环境拆成可以单独解释的检测项。
