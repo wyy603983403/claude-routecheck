@@ -1,3 +1,4 @@
+from contextlib import suppress
 import io
 from queue import Queue
 import socket
@@ -36,6 +37,8 @@ class BridgeTests(unittest.TestCase):
 
     def test_two_tunnels_are_isolated_and_close_when_bridge_stops(self):
         host_link, guest_link = socket.socketpair()
+        host_link.settimeout(8)
+        guest_link.settimeout(8)
         opened = []
         arrivals = Queue()
         with host_link, guest_link, host_link.makefile("rb") as host_reader, \
@@ -76,11 +79,14 @@ class BridgeTests(unittest.TestCase):
             finally:
                 guest.close()
                 host.close()
-                host_link.shutdown(socket.SHUT_RDWR)
+                for link in (host_link, guest_link):
+                    with suppress(OSError):
+                        link.shutdown(socket.SHUT_RDWR)
                 for thread in readers:
-                    thread.join(timeout=2)
+                    thread.join(timeout=9)
                 for peer in opened + streams:
                     peer.close()
+                self.assertFalse(any(thread.is_alive() for thread in readers))
 
     def test_docker_command_keeps_external_interfaces_unavailable(self):
         command = container_command("docker", "test-cli", "routecheck-cli:local", "/my/project", False, None)
