@@ -1,5 +1,6 @@
 """Native paths and desktop shortcuts for the dedicated web launcher."""
 
+from base64 import b64decode, b64encode
 from contextlib import contextmanager
 import json
 import os
@@ -45,7 +46,7 @@ def exclusive_profile(profile):
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (profile / ".routecheck.lock").open("a+b") as lock:
         try:
-            if sys.platform == "win32":
+            if os.name == "nt":
                 import msvcrt
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
@@ -60,7 +61,6 @@ def exclusive_profile(profile):
 def windows_shortcut(name, command, reuse, *, desktop=None):
     script = r'''
 $ErrorActionPreference = 'Stop'
-[Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $spec = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $desktop = if ($spec.desktop) { $spec.desktop } else { [Environment]::GetFolderPath('DesktopDirectory') }
 if (!(Test-Path -LiteralPath $desktop -PathType Container)) { throw 'Desktop not found' }
@@ -77,18 +77,22 @@ if (Test-Path -LiteralPath $path) {
     $link.WorkingDirectory = $spec.cwd
     $link.Save()
 }
-[Console]::WriteLine($path)
+[Console]::WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($path)))
 '''
     spec = dict(name=name, target=command[0], args=subprocess.list2cmdline(command[1:]),
                 cwd=str(Path(command[1]).parent), reuse=reuse,
                 desktop=str(desktop) if desktop is not None else None)
+    encoded = b64encode(script.encode("utf-16-le")).decode("ascii")
     result = subprocess.run(
-        [str(WINDOWS_POWERSHELL), "-NoProfile", "-NonInteractive", "-Command", script],
-        input=json.dumps(spec), capture_output=True, encoding="utf-8", timeout=15,
+        [str(WINDOWS_POWERSHELL), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        input=json.dumps(spec).encode("ascii"), capture_output=True, timeout=15,
     )
-    path = Path(result.stdout.strip())
-    if result.returncode or path.suffix.lower() != ".lnk" or not path.is_file():
-        raise OSError("无法生成 Windows 桌面快捷方式，请检查桌面是否已有同名文件")
+    if result.returncode:
+        error = result.stderr.decode("utf-8", errors="replace").strip()
+        raise OSError(f"无法生成 Windows 桌面快捷方式。{error or '请检查桌面是否已有同名文件'}")
+    path = Path(b64decode(result.stdout.strip(), validate=True).decode("utf-8"))
+    if path.suffix.lower() != ".lnk" or not path.is_file():
+        raise OSError("Windows 未返回有效的快捷方式")
     return path
 
 
