@@ -27,7 +27,10 @@ class WebLauncherTests(unittest.TestCase):
             home = Path(root)
             (home / "Desktop").mkdir()
             config = home / "web config.json"
-            with patch("launch_web.Path.home", return_value=home):
+            with (
+                patch("web_platform.Path.home", return_value=home),
+                patch("web_platform.sys.platform", "darwin"),
+            ):
                 path = install_shortcut("chrome", config, True)
                 original = path.read_text(encoding="utf-8")
                 self.assertIn(f"'{config.resolve()}' --open-claude", original)

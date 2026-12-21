@@ -21,12 +21,13 @@ OUTBOUND_TYPES = {"ss", "ssr", "vmess", "vless", "trojan", "hysteria", "hysteria
 
 
 class PinnedUpstream:
-    def __init__(self, port, listener, node, controller, headers, validate_config):
+    def __init__(self, port, listener, node, controller, headers, validate_config, expected_country="SG"):
         if node.upper() in {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "GLOBAL"}:
             raise ValueError("必须指定单独的代理节点")
         self.port, self.listener, self.node = port, listener, node
         self.controller, self.headers = controller, headers
         self.validate_config = validate_config
+        self.expected_country = expected_country
 
     def connect(self, host):
         if not self.validate_config():
@@ -42,7 +43,9 @@ class PinnedUpstream:
                 _, result, error = read_controller(
                     self.controller, "/connections", "", self.headers
                 )
-                rows = (result or {}).get("connections")
+                rows = (result or {}).get("connections", ())
+                if rows is None:
+                    rows = []  # An idle Mihomo reports connections: null.
                 if error or not isinstance(rows, list):
                     raise OSError("无法读取 Mihomo 实时连接")
                 related = [
@@ -73,6 +76,9 @@ class PinnedUpstream:
         )
 
     def healthy(self):
+        return self.region() == self.expected_country
+
+    def region(self):
         with self.connect(TRACE_HOST) as sock:
             with ssl.create_default_context().wrap_socket(sock, server_hostname=TRACE_HOST) as tls:
                 tls.sendall(b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n")
@@ -80,11 +86,11 @@ class PinnedUpstream:
                     response.begin()
                     fields = dict(line.split("=", 1) for line in response.read(8192).decode().splitlines()
                                   if "=" in line)
-                    return (
-                        response.status == 200
-                        and fields.get("loc") == "SG"
-                        and ipaddress.ip_address(fields.get("ip", "")).is_global
-                    )
+                    country = fields.get("loc", "")
+                    if (response.status == 200 and re.fullmatch(r"[A-Z]{2}", country)
+                            and ipaddress.ip_address(fields.get("ip", "")).is_global):
+                        return country
+                    return None
 
 
 def connect_host(line, permitted=None):
@@ -196,7 +202,7 @@ def supervise(relay, preflight, launch, request_quit, interval=4):
     serving = None
     try:
         if not preflight() or not relay.upstream.healthy():
-            raise OSError("防火墙或新加坡出口未通过启动检查")
+            raise OSError("防火墙或指定出口未通过启动检查")
         serving = threading.Thread(target=relay.serve_forever, daemon=True)
         serving.start()
         process = launch()

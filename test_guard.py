@@ -55,7 +55,7 @@ class GuardPreflightTests(unittest.TestCase):
             patch("guard_proxy.http.client.HTTPConnection") as factory,
             patch("guard_proxy.time.sleep"),
             patch("guard_proxy.read_controller", side_effect=[
-                ("", {"connections": []}, None),
+                ("", {"connections": None}, None),
                 ("", {"connections": [match]}, None),
             ]) as controller,
         ):

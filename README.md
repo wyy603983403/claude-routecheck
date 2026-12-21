@@ -173,7 +173,32 @@ python3 launch_cli.py --profile profiles/my.local.json --check
 
 Windows 的桌面版仍需传入自己的 `--app` 路径。单次运行可用原有命令行参数覆盖配置，其中 `--allow-feature` 会替换配置里的域名组。Git 忽略 `profiles/*.local.json`。控制接口密钥仍只从 `ROUTECHECK_MIHOMO_SECRET` 读取，请勿写入配置文件。
 
-### 网页版专用启动器（macOS Chrome / Firefox）
+## Claude 网页版一键配置（macOS / Windows）
+
+需要 Python 3.9+、已安装的 Chrome 或 Firefox、Mihomo（可使用 Clash Verge Rev 自带的内核）和含节点的 Mihomo YAML。首次安装 PyYAML。
+
+| 平台 | 安装依赖 | 运行向导 |
+| --- | --- | --- |
+| macOS | `python3 -m pip install PyYAML` | 双击 [Setup Web.command](Setup%20Web.command)，或运行 `python3 setup_web.py` |
+| Windows | `py -3 -m pip install PyYAML` | 双击 [Setup Web.cmd](Setup%20Web.cmd)，或运行 `py -3 setup_web.py` |
+
+1. 下载仓库并解压到准备长期保留的文件夹。从该文件夹启动向导。
+2. 选择 Chrome 或 Firefox，再选自己的一个节点。向导会查找 Clash Verge Rev 的生成配置和 Mihomo 内核。找不到时，按提示输入路径，也可以用 `--config "你的节点.yaml" --mihomo "你的 Mihomo 可执行文件"` 指定。节点必须写在 YAML 的 `proxies` 里。使用订阅提供器时，可指定已经下载、包含 `proxies` 的提供器 YAML。向导只显示可独立使用的单节点。
+3. 等测试确认出口后，双击桌面的 **RouteCheck Claude - Chrome** 或 **RouteCheck Claude - Firefox**。快捷方式会先验证节点和出口，再打开 Claude。向导本身只访问 Cloudflare 诊断地址。以后换节点，关闭专用浏览器后重跑向导。
+
+专用浏览器有独立配置档。每次启动都会从原 YAML 读取选中的节点，启动一个只监听本机的独立 Mihomo 进程。现有客户端的分流、系统代理和常用浏览器设置无需调整。节点失联、连接链不符或出口地区变化时，中继会关掉旧连接并拒绝新连接。这个保护范围是专用浏览器的网页流量。
+
+### 可选步骤：清理旧 Claude 数据
+
+装过 Claude 或 Claude Code 时，交互式向导会先列出实际找到的路径。也可单独运行 `python3 setup_web.py --review-claude-data`，Windows 用 `py -3`。
+
+- **macOS** 会检查 Claude 的应用支持目录，以及对应缓存、偏好和窗口恢复数据。
+- **Windows** 会检查 `%APPDATA%\Claude` 的本地应用数据。
+- **两端** 都会检查用户目录下的 `.claude/` 和 `.claude.json`，这里可能有 CLI 设置、历史和会话。
+
+**移动数据后可能需要重新登录，本地设置会重置，未同步的历史可能暂时看不到。** 先退出 Claude Desktop 和 Claude Code，再输入 `BACKUP` 才会移动。直接回车跳过。备份目录会显示在终端，`restore.json` 记录了文件原路径。恢复前先退出 Claude，把备份项目移回对应路径。若原路径已生成新数据，先备份新数据再恢复。备份可能包含会话或登录状态，请保存在本机。应用本体、系统凭据、独立浏览器配置档和云端账户数据均由各自的应用管理。
+
+### 网页版手动配置（Chrome / Firefox）
 
 在 Mihomo 建立仅监听 `127.0.0.1` 的 HTTP 入口，`proxy` 指向一个新加坡节点。以下为示例，节点名按本机配置填写。
 
