@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from guard_platform import MAC_EXECUTABLE, app_already_open, mac_firewall_ready, request_quit, windows_firewall_ready
-from guard_config import add_upstream_args, configured_upstream
+from guard_config import add_upstream_args, configured_upstream, resolve_upstream_args
 from guard_proxy import GuardRelay, supervise
 from claude_domains import destinations
 
@@ -19,7 +19,7 @@ def parse_args():
     add_upstream_args(parser)
     parser.add_argument("--relay-port", type=int, default=17896)
     parser.add_argument("--check", action="store_true", help="仅验证防火墙和出口")
-    args = parser.parse_args()
+    args = resolve_upstream_args(parser, parser.parse_args())
     if not all(1024 <= p <= 65535 for p in (args.upstream_port, args.relay_port)):
         parser.error("请使用有效的本机高位端口")
     if args.relay_port == args.upstream_port or (

@@ -1,0 +1,8 @@
+{
+  "node": "your-singapore-node",
+  "listener": "claude-sg",
+  "mihomo_config": "/path/to/runtime.yaml",
+  "upstream_port": 17897,
+  "mihomo_http": "http://127.0.0.1:9090",
+  "allow_feature": []
+}

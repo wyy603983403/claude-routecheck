@@ -14,7 +14,7 @@ import uuid
 
 from claude_domains import destinations
 from cli_bridge import Bridge
-from guard_config import add_upstream_args, configured_upstream
+from guard_config import add_upstream_args, configured_upstream, resolve_upstream_args
 from guard_proxy import GuardRelay, supervise
 
 
@@ -136,7 +136,7 @@ def main():
     parser.add_argument("--state-volume", help="可选的专用 Docker 卷，保留容器里的会话和配置")
     parser.add_argument("--check", action="store_true", help="仅验证本机 Docker 和代理，不启动容器")
     parser.add_argument("claude_args", nargs=argparse.REMAINDER, help="用 -- 分隔 Claude Code 参数")
-    args = parser.parse_args()
+    args = resolve_upstream_args(parser, parser.parse_args())
     if args.claude_args[:1] == ["--"]:
         args.claude_args = args.claude_args[1:]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:@-]*", args.image):

@@ -162,6 +162,17 @@ python3 launch_cli.py --check --listener claude-sg --node your-singapore-node --
 
 可重复传入 `--allow-feature`。中继只接受清单内的 HTTPS CONNECT，第三方登录页、外部 MCP 服务及任意 Git 仓库需要各自的授权和网络配置。
 
+### 共用本地配置
+
+把 [profiles/example.json](profiles/example.json) 复制成 `profiles/my.local.json`，填入运行中的 Mihomo 生成配置、专用入口和单节点名称。Unix socket 和本机 HTTP 控制接口二选一。相对路径以 JSON 文件所在目录为准。
+
+```sh
+python3 launch_claude.py --profile profiles/my.local.json --check
+python3 launch_cli.py --profile profiles/my.local.json --check
+```
+
+Windows 的桌面版仍需传入自己的 `--app` 路径。单次运行可用原有命令行参数覆盖配置，其中 `--allow-feature` 会替换配置里的域名组。Git 忽略 `profiles/*.local.json`。控制接口密钥仍只从 `ROUTECHECK_MIHOMO_SECRET` 读取，请勿写入配置文件。
+
 ## 项目参考
 
 - [CheckCC](https://github.com/yacuo/check-cc) 把浏览器环境拆成可以单独解释的检测项。
