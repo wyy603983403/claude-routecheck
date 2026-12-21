@@ -65,18 +65,71 @@ $spec = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $desktop = if ($spec.desktop) { $spec.desktop } else { [Environment]::GetFolderPath('DesktopDirectory') }
 if (!(Test-Path -LiteralPath $desktop -PathType Container)) { throw 'Desktop not found' }
 $path = Join-Path $desktop $spec.name
-$shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut($path)
-if (Test-Path -LiteralPath $path) {
-    if (!$spec.reuse -or $link.TargetPath -ne $spec.target -or $link.Arguments -cne $spec.args) {
-        throw 'Shortcut already exists'
-    }
-} else {
-    $link.TargetPath = $spec.target
-    $link.Arguments = $spec.args
-    $link.WorkingDirectory = $spec.cwd
-    $link.Save()
+# WScript's shortcut writer can lose characters outside the Windows ANSI code page.
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+class ShellLink { }
+
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046")]
+[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,
+                 int length, IntPtr findData, uint flags);
+    void GetIDList(out IntPtr list);
+    void SetIDList(IntPtr list);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int length);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int length);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int length);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetHotkey(out ushort key);
+    void SetHotkey(ushort key);
+    void GetShowCmd(out int command);
+    void SetShowCmd(int command);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,
+                         int length, out int index);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+    void Resolve(IntPtr window, uint flags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
 }
+
+public static class RouteCheckShortcut {
+    public static void Write(string path, string target, string args, string cwd, bool reuse) {
+        var link = (IShellLinkW)new ShellLink();
+        try {
+            var file = (IPersistFile)link;
+            if (File.Exists(path)) {
+                if (!reuse) throw new IOException("Shortcut already exists");
+                file.Load(path, 0);
+                var storedTarget = new StringBuilder(32768);
+                var storedArgs = new StringBuilder(32768);
+                link.GetPath(storedTarget, storedTarget.Capacity, IntPtr.Zero, 0);
+                link.GetArguments(storedArgs, storedArgs.Capacity);
+                if (!String.Equals(storedTarget.ToString(), target, StringComparison.OrdinalIgnoreCase)
+                    || !String.Equals(storedArgs.ToString(), args, StringComparison.Ordinal)) {
+                    throw new IOException("Shortcut already exists with a different target");
+                }
+                return;
+            }
+            link.SetPath(target);
+            link.SetArguments(args);
+            link.SetWorkingDirectory(cwd);
+            file.Save(path, true);
+        } finally {
+            Marshal.FinalReleaseComObject(link);
+        }
+    }
+}
+'@
+[RouteCheckShortcut]::Write($path, $spec.target, $spec.args, $spec.cwd, $spec.reuse)
 [Console]::WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($path)))
 '''
     spec = dict(name=name, target=command[0], args=subprocess.list2cmdline(command[1:]),
