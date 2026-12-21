@@ -36,14 +36,25 @@ class PinnedUpstream:
             conn.set_tunnel(host, 443)
             conn.connect()
             port = conn.sock.getsockname()[1]
-            _, result, error = read_controller(
-                self.controller, "/connections", "", self.headers
-            )
-            rows = (result or {}).get("connections")
-            if error or not isinstance(rows, list) or not any(
-                self.matches(row, host, port) for row in rows
-            ):
-                raise OSError("Mihomo 未确认该连接走指定节点")
+            # CONNECT can be acknowledged before Mihomo publishes the outbound connection.
+            deadline = time.monotonic() + 1.5
+            while True:
+                _, result, error = read_controller(
+                    self.controller, "/connections", "", self.headers
+                )
+                rows = (result or {}).get("connections")
+                if error or not isinstance(rows, list):
+                    raise OSError("无法读取 Mihomo 实时连接")
+                related = [
+                    row for row in rows
+                    if row.get("metadata", {}).get("sourceIP") == "127.0.0.1"
+                    and str(row.get("metadata", {}).get("sourcePort")) == str(port)
+                ]
+                if len(related) == 1 and self.matches(related[0], host, port):
+                    break
+                if related or time.monotonic() >= deadline:
+                    raise OSError("Mihomo 未确认该连接走指定节点")
+                time.sleep(0.05)
             upstream = conn.sock
             conn.sock = None
             return upstream

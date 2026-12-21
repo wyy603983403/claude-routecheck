@@ -43,6 +43,26 @@ class GuardPreflightTests(unittest.TestCase):
                         upstream.connect("claude.ai")
                 factory.assert_called_with("127.0.0.1", 17897, timeout=4)
 
+    def test_connect_waits_for_mihomo_to_publish_the_pinned_route(self):
+        socket_mock = Mock()
+        socket_mock.getsockname.return_value = ("127.0.0.1", 50000)
+        match = {"metadata": {
+            "sourceIP": "127.0.0.1", "sourcePort": 50000, "host": "claude.ai",
+            "inboundPort": 17897, "inboundName": "dedicated",
+        }, "chains": ["sg"]}
+        upstream = PinnedUpstream(17897, "dedicated", "sg", Mock(), {}, lambda: True)
+        with (
+            patch("guard_proxy.http.client.HTTPConnection") as factory,
+            patch("guard_proxy.time.sleep"),
+            patch("guard_proxy.read_controller", side_effect=[
+                ("", {"connections": []}, None),
+                ("", {"connections": [match]}, None),
+            ]) as controller,
+        ):
+            factory.return_value.sock = socket_mock
+            self.assertIs(upstream.connect("claude.ai"), socket_mock)
+            self.assertEqual(controller.call_count, 2)
+
     def test_preflight_failure_does_not_launch(self):
         launch, quit_app = Mock(), Mock()
         relay = GuardRelay(0, Mock())

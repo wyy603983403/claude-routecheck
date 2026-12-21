@@ -12,7 +12,7 @@ from claude_domains import OPTIONAL_HOSTS
 
 
 def add_upstream_args(parser):
-    parser.add_argument("--profile", type=Path, help="Desktop 和 CLI 共用的本地 JSON 配置")
+    parser.add_argument("--profile", type=Path, help="启动器共用的本地 JSON 配置")
     parser.add_argument("--node", help="Mihomo 里的单个新加坡节点名")
     parser.add_argument("--listener", help="绑定该节点的 Mihomo HTTP 入口名")
     parser.add_argument("--mihomo-config", type=Path, help="正在运行的 Mihomo 生成配置")

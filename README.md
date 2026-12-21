@@ -173,6 +173,32 @@ python3 launch_cli.py --profile profiles/my.local.json --check
 
 Windows 的桌面版仍需传入自己的 `--app` 路径。单次运行可用原有命令行参数覆盖配置，其中 `--allow-feature` 会替换配置里的域名组。Git 忽略 `profiles/*.local.json`。控制接口密钥仍只从 `ROUTECHECK_MIHOMO_SECRET` 读取，请勿写入配置文件。
 
+### 网页版专用启动器（macOS Chrome / Firefox）
+
+在 Mihomo 建立仅监听 `127.0.0.1` 的 HTTP 入口，`proxy` 指向一个新加坡节点。以下为示例，节点名按本机配置填写。
+
+```yaml
+listeners:
+  - name: claude-web-sg
+    type: http
+    listen: 127.0.0.1
+    port: 17898
+    proxy: YOUR_SINGAPORE_NODE
+```
+
+从示例配置复制一份 `profiles/web.local.json`，填上相同的 `node`、`listener`、`upstream_port`，以及本机生成配置路径和控制接口。
+
+```sh
+python3 launch_web.py --browser chrome --profile profiles/web.local.json --check
+python3 launch_web.py --browser chrome --profile profiles/web.local.json --install-shortcut --open-claude
+python3 launch_web.py --browser firefox --profile profiles/web.local.json
+```
+
+第二条命令只生成桌面快捷方式。双击后，启动器先用 Cloudflare 诊断流量验证指定节点及新加坡出口，然后打开 Claude。省略 `--open-claude` 时打开空白页。Firefox 也支持生成快捷方式。若登录遇到第三方验证，给该启动命令加 `--allow-feature browser-verification`，或在本地配置的 `allow_feature` 中启用它。
+
+两个浏览器各用独立配置档，经回环中继访问允许的 HTTPS 域名。上游异常时，中继关闭已有连接并拒绝新连接，随后请求专用浏览器退出。普通浏览器窗口和系统代理设置照常使用。浏览器参数约束专用浏览器的网页流量，系统级防火墙需要另行配置。
+
+
 ## 项目参考
 
 - [CheckCC](https://github.com/yacuo/check-cc) 把浏览器环境拆成可以单独解释的检测项。
