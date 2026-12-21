@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from claude_local_data import candidates, review_claude_data
+from claude_local_data import review_claude_data
 from launch_web import install_shortcut
 from managed_web import available_nodes, managed_upstream, read_managed_profile
 from web_platform import BROWSERS, browser_executable, data_root, exclusive_profile
@@ -124,7 +124,7 @@ def main():
             raise OSError("无法确认节点出口，请选择可用节点")
         profile, shortcut = save_setup(browser, config, core, name, country)
         print(f"配置完成。出口 {country}。\n桌面快捷方式 {shortcut}\n配置文件 {profile}")
-        if sys.stdin.isatty() and candidates():
+        if sys.stdin.isatty():
             review_claude_data()
         return 0
     except (OSError, ValueError, TypeError, EOFError, http.client.HTTPException,
